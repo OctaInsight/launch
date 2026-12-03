@@ -6,7 +6,10 @@ Typical use in an app:
     APP = App(id="igneosuite", name="IgneoSuite", family="science", url="https://igneosuite.streamlit.app/")
     user = require_login(APP)        # shows the app's own login/register page until the user is signed in
     with st.sidebar:
-        sidebar(APP)                 # Log in / Log out / Octa suite
+        sidebar(APP)                 # Log in / Log out / Octa suite (+ 🛡️ Octa admin for admins)
+
+Octa admins get the admin centre (octa_auth/admin.py) in every app that does this: requests from all Octa apps,
+every user's access, account status. Nothing else to add.
 
 The sign-in lives in the address bar (?session=…), so it survives a browser refresh and is carried to other
 Octa apps through their links. It ends after 3 hours without activity.
@@ -61,8 +64,23 @@ def _app_id(app: App):
     return None if app.id == "portal" else app.id
 
 
+SUITE_URL = "https://octa-suite.streamlit.app/"
+
+
 def portal_url() -> str:
-    return client.setting("portal_url", "")
+    return client.setting("portal_url", "") or SUITE_URL
+
+
+def _same_site(a: str, b: str) -> bool:
+    norm = lambda u: (u or "").strip().lower().split("?")[0].rstrip("/")  # noqa: E731
+    return bool(a) and norm(a) == norm(b)
+
+
+def suite_link(app: App) -> str:
+    """The Octa suite's address for this app's "Octa suite" buttons and links: always the suite itself
+    (https://octa-suite.streamlit.app/). The secrets' portal_url is not used here, because a copied value easily
+    points at the app itself and the buttons would then just reopen this app."""
+    return portal_url() if app.id == "portal" else SUITE_URL
 
 
 def _base_url(app: App) -> str:
@@ -201,6 +219,10 @@ def require_login(app: App, required: bool = True) -> dict | None:
         if not has_access(user, app):
             _page_wrap(app, lambda a: _no_access_page(a, user))
             st.stop()
+        from . import admin
+        if admin.is_admin(user) and admin.is_open():
+            admin.render(app, user)     # the Octa admin centre, opened from the sidebar button
+            st.stop()
         return user
     if not required and not _state().get("want_login") and not st.query_params.get("register"):
         return None
@@ -233,8 +255,8 @@ def auth_page(app: App):
         _register_form(app)
     else:
         _forgot_form(app)
-    if app.id != "portal" and portal_url():
-        st.caption(f"Other Octa apps: [Octa suite]({portal_url()})")
+    if app.id != "portal":
+        st.caption(f"Other Octa apps: [Octa suite]({suite_link(app)})")
 
 
 def _go(view: str):
@@ -378,7 +400,7 @@ def _register_form(app: App):
 def _welcome_email(app: App, u: dict):
     if not mail.enabled():
         return
-    link = portal_url() or _base_url(app)
+    link = suite_link(app)
     try:
         mail.send(u["email"], "Welcome to Octa Insight",
                   [f"Dear {html.escape(display_name(u))},",
@@ -525,8 +547,7 @@ def _no_access_page(app: App, user: dict):
             st.success("Your request was sent." if r.get("ok") else r.get("error"))
         except client.OctaError as e:
             st.error(str(e))
-    if portal_url():
-        st.link_button("Go to the Octa suite", with_session(portal_url()))
+    st.link_button("Go to the Octa suite", with_session(suite_link(app)))
     if st.button("Log out"):
         logout(app)
         st.rerun()
@@ -552,5 +573,8 @@ def sidebar(app: App):
         if c1.button("Log in", key="octa_login_btn", use_container_width=True):
             s["want_login"] = True
             st.rerun()
-    if portal_url() and app.id != "portal":
-        c2.link_button("Octa suite", with_session(portal_url()), use_container_width=True)
+    if app.id != "portal":
+        c2.link_button("Octa suite", with_session(suite_link(app)), use_container_width=True)
+    if u and u.get("role") == "admin":
+        from . import admin
+        admin.sidebar_button(app)   # 🛡️ Octa admin: requests from all apps, users and access

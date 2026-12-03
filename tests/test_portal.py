@@ -114,10 +114,14 @@ def test_admin_approves(db):
     uid = db.add_user("bo@x.org", "bo", "Secret-123", first_name="Bo")
     db.access[(uid, "octa_kpi")] = "requested"
     at = _at({"session": db._new_session(admin)})
-    at.sidebar.radio[0].set_value("Administration").run()
+    radio = at.sidebar.radio[0]
+    assert "🛡️ Octa admin · 1 to do" in radio.options               # the menu shows what is waiting
+    radio.set_value("Administration").run()
     assert not at.exception, at.exception
-    _btn(at, "Approve").click().run()
+    assert any("Needs action (1)" in t.label for t in at.tabs)
+    _btn(at, "✅ Give access").click().run()
     assert db.access[(uid, "octa_kpi")] == "granted"
+    assert any("now have access" in m["subject"] for m in db.mails)   # the person is told
 
 
 def test_logout(db):

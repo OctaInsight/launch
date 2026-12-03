@@ -161,6 +161,25 @@ class FakeDB:
                                              name=u.get("first_name") or "", affiliation=u.get("affiliation"),
                                              status=u["status"], role=u["role"], last_login_at=None,
                                              apps=self._pub(u["id"])["apps"]) for u in self.users.values()])
+        if p["action"] == "inbox":         # the shared Octa admin centre (octa_auth/admin.py)
+            items = []
+            for i, ((u, a), v) in enumerate(self.access.items(), 1):
+                if v == "requested":
+                    app = next(x for x in APPS if x["id"] == a)
+                    items.append(dict(id=i, app_id=a, app=app["name"], app_icon=app.get("icon") or "🔷",
+                                      app_url=app.get("url") or "", kind="app_access", title=f"Access to {app['name']}",
+                                      details="", since="2026-12-03T10:00:00Z", user_id=u,
+                                      email=self.users[u]["email"], username=self.users[u]["username"],
+                                      name=self.users[u].get("first_name") or "", affiliation=None))
+            return dict(ok=True, items=items)
+        if p["action"] == "access_table":
+            return dict(ok=True, apps=[dict(id=a["id"], name=a["name"], icon=a.get("icon"), status=a.get("status", "live"),
+                                            access_mode=a.get("access_mode", "open"), group=a.get("group_label"))
+                                       for a in APPS],
+                        users=[dict(user_id=u["id"], email=u["email"], username=u["username"],
+                                    name=u.get("first_name") or "", affiliation=u.get("affiliation"), status=u["status"],
+                                    role=u["role"]) for u in self.users.values()],
+                        access=[dict(user_id=k[0], app_id=k[1], status=v) for k, v in self.access.items()])
         if p["action"] == "set_access":
             self.access[(p["user_id"], p["app_id"])] = p["status"]
             return dict(ok=True)

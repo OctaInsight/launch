@@ -24,7 +24,7 @@ _log("page config set")
 
 from octa_auth import App, FAMILIES, client, display_name, require_login, with_session, logout, flash  # noqa: E402
 from octa_auth.ui import FAMILY_HELP, _show_flash, _state  # noqa: E402
-from octa_auth import mail  # noqa: E402
+from octa_auth import mail, admin  # noqa: E402
 
 PORTAL = App(id="portal", name="Octa suite", family="science", url=client.setting("portal_url", ""),
              tagline="All Octa Insight apps in one place", icon="🔷")
@@ -175,51 +175,12 @@ def page_account():
 
 
 def page_admin():
-    st.markdown("## Administration")
-    _show_flash()
-    r = client.admin(tok, action="list_requests")
-    if not r.get("ok"):
-        st.error(r.get("error"))
-        return
-    st.markdown("### Access requests")
-    if not r["requests"]:
-        st.caption("No open requests.")
-    for q in r["requests"]:
-        c1, c2, c3 = st.columns([4, 1, 1])
-        c1.markdown(f"**{html.escape(q['name'] or q['email'])}** ({html.escape(q['email'])}"
-                    f"{', ' + html.escape(q['affiliation']) if q.get('affiliation') else ''}) → **{html.escape(q['app'])}**")
-        for col, label, status in ((c2, "Approve", "granted"), (c3, "Decline", "revoked")):
-            if col.button(label, key=f"{status}_{q['user_id']}_{q['app_id']}"):
-                client.admin(tok, action="set_access", user_id=q["user_id"], app_id=q["app_id"], status=status)
-                st.session_state.pop("_octa_cat", None)
-                flash("success", f"{label}d: {q['email']} → {q['app']}")
-                st.rerun()
-    st.markdown("### Users")
-    users = client.admin(tok, action="list_users").get("users", [])
-    if users:
-        df = pd.DataFrame(users)
-        df["apps"] = df["apps"].apply(lambda x: ", ".join(x or []))
-        st.dataframe(df[["name", "username", "email", "affiliation", "status", "role", "last_login_at", "apps"]],
-                     hide_index=True, use_container_width=True)
-        st.markdown("**Change access**")
-        cat = {a["id"]: a["name"] for a in catalogue().get("apps", [])}
-        c1, c2, c3, c4 = st.columns([3, 3, 2, 1])
-        who = c1.selectbox("User", [x["user_id"] for x in users],
-                           format_func=lambda i: next(f"{x['email']} ({x['username']})" for x in users if x["user_id"] == i))
-        app_id = c2.selectbox("App", list(cat), format_func=cat.get)
-        status = c3.selectbox("Access", ["granted", "revoked"])
-        if c4.button("Apply"):
-            client.admin(tok, action="set_access", user_id=who, app_id=app_id, status=status)
-            flash("success", "Access updated.")
-            st.rerun()
-        c5, c6, c7 = st.columns([3, 2, 1])
-        who2 = c5.selectbox("Account status of", [x["user_id"] for x in users], key="st_user",
-                            format_func=lambda i: next(x["email"] for x in users if x["user_id"] == i))
-        st2 = c6.selectbox("Status", ["active", "suspended"])
-        if c7.button("Set"):
-            client.admin(tok, action="set_status", user_id=who2, status=st2)
-            flash("success", "Status updated.")
-            st.rerun()
+    """The shared Octa admin centre (octa_auth/admin.py): the same page admins get in every Octa app."""
+    st.markdown("## 🛡️ Octa admin")
+    st.caption("Requests from every Octa app, and every user's access. The same page is in every Octa app "
+               "(🛡️ Octa admin button in the sidebar).")
+    admin.render_body()
+    st.divider()
     _email_check()
 
 
@@ -255,7 +216,10 @@ if user.get("role") == "admin":
 
 with st.sidebar:
     st.markdown("### 🔷 Octa suite")
-    choice = st.radio("Menu", list(pages), label_visibility="collapsed", key="menu")
+    _waiting = admin.waiting_count() if user.get("role") == "admin" else 0
+    choice = st.radio("Menu", list(pages), label_visibility="collapsed", key="menu",
+                      format_func=lambda k: (f"🛡️ Octa admin · {_waiting} to do" if _waiting else "🛡️ Octa admin")
+                      if k == "Administration" else k)
     st.divider()
     st.markdown(f"👤 **{html.escape(display_name(user))}**  \n<span style='color:#52514e;font-size:.85rem'>"
                 f"{html.escape(user['username'])}</span>", unsafe_allow_html=True)
