@@ -147,6 +147,10 @@ class FakeDB:
         self.sessions = {k: v for k, v in self.sessions.items() if v["uid"] != u["id"]}
         return dict(ok=True, username=u["username"], return_app=r["app"])
 
+    def ce_alliance_admin(self, p_token, p):
+        """CloudEARTHi Alliance applications: none in the fake database."""
+        return {"ok": True, "items": []} if p.get("action") == "list" else {"ok": False, "error": "Not found."}
+
     def admin(self, p_token, p):
         uid = self._uid(p_token)
         if not uid or self.users[uid]["role"] != "admin":
